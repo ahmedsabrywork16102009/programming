@@ -4,7 +4,7 @@
   const SETTINGS_KEY = 'nahj_settings', TREES_KEY = 'nahj_trees', OPEN_KEY = 'nahj_open',
         LAST_KEY = 'nahj_last_lesson', ICON_KEY = 'nahj_icons';
   const COURSE_ID = '4c086b90-30b2-44cc-a5f9-d2f74a4c3448';
-  const COURSE_KEYS = ['Arabic subjects', 'Third Secondary'];
+  const COURSE_KEYS = ['Arabic subjects', 'Third Secondary', 'مواد اللغة العربية', 'الصف الثالث الثانوي'];
 
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   const nrm = s => norm(s).toLowerCase();
@@ -18,11 +18,11 @@
   const settings = {
     newView: true, showLit: true, statsLit: true, sortLessons: true, statsHidden: false, showEmpty: false, folded: false,
     hiddenSubs: [], hiddenTypes: [], hideDone: false,
-    manualL: {}, customSubjects: {}, customLec: {}
+    manualL: {}, customSubjects: {}, customLec: {}, aiClassifications: {}, aiHash: ''
   };
   function migrate(m) {
-    if (!('showLit' in m)) m.showLit = !m.hide;
-    if (!('statsLit' in m)) m.statsLit = !(m.hide || m.exclude);
+    if (!('showLit' in m)) m.showLit = true;
+    if (!('statsLit' in m)) m.statsLit = true;
     if (!('sortLessons' in m)) m.sortLessons = 'sort' in m ? !!m.sort : true;
     if (!('statsHidden' in m)) m.statsHidden = 'dropHidden' in m ? !m.dropHidden : false;
     if (!('newView' in m)) m.newView = true;
@@ -40,6 +40,8 @@
       settings.manualL = settings.manualL || {};
       settings.customSubjects = settings.customSubjects || {};
       settings.customLec = settings.customLec || {};
+      settings.aiClassifications = settings.aiClassifications || {};
+      settings.aiHash = settings.aiHash || '';
       saveSettings(); cb();
     };
     try { chrome.storage.local.get(SETTINGS_KEY, r => fin(r && r[SETTINGS_KEY])); } catch (_) { fin(null); }
@@ -66,7 +68,7 @@
   function emit() { api.listeners.forEach(f => { try { f(); } catch (e) { console.error('[Nahj]', e); } }); }
 
   // ===== Course data from the website response =====
-  const TN = { Video: 'Video', File: 'File', Quiz: 'Quiz', Assignment: 'Assignment' };
+  const TN = { Video: 'فيديو', File: 'ملف', Quiz: 'اختبار', Assignment: 'واجب' };
   const doneOf = l => l.type === 'Video' ? !!l.isCompleted : l.type === 'File' ? !!l.isFileOpened
     : l.type === 'Quiz' ? !!l.isQuizSubmitted : l.type === 'Assignment' ? !!l.isAssignmentSubmitted : false;
   const compact = d => ({
@@ -103,34 +105,68 @@
 
   // ===== Subjects and classification =====
   const SUBJECTS = [
-    ['nahw', 'Grammar', ['grammar']], ['adab', 'Literature', ['literature']], ['sarf', 'Morphology', ['morphology']],
-    ['nosos', 'Texts', ['texts']], ['balagha', 'Rhetoric', ['rhetoric']]
+    ['nahw', 'النحو', ['grammar', 'نحو']], ['adab', 'الأدب', ['literature', 'أدب']],
+    ['sarf', 'الصرف', ['morphology', 'صرف']], ['nosos', 'النصوص', ['texts', 'نصوص']],
+    ['balagha', 'البلاغة', ['rhetoric', 'بلاغة']]
   ];
-  const isLit = t => nrm(t).toLowerCase().includes('literature');
+  const isLit = t => false;
   const findSubs = txt => { const n = nrm(txt); return SUBJECTS.filter(x => x[2].some(k => n.includes(k))).map(x => x[0]); };
   const allSubjects = () => SUBJECTS.map(x => ({ id: x[0], name: x[1] }))
     .concat(Object.entries(settings.customSubjects).map(([id, name]) => ({ id, name })));
   const subName = id => (allSubjects().find(s => s.id === id) || {}).name || id;
+  function localSubjectFromText(unitName, lessonName) {
+    const text = nrm(`${unitName || ''} ${lessonName || ''}`);
+    if (text.includes('صرف') || text.includes('morphology')) return 'sarf';
+    if (text.includes('نحو') || text.includes('grammar')) return 'nahw';
+    if (text.includes('نص') || text.includes('texts')) return 'nosos';
+    if (text.includes('بلاغ') || text.includes('rhetoric')) return 'balagha';
+    if (text.includes('أدب') || text.includes('literature')) return 'adab';
+    return null;
+  }
+  function lectureNumberFromName(name) {
+    const normalized = nrm(name);
+    const arabicNumbers = {
+      'الأولى': 1, 'الثانية': 2, 'الثالثة': 3, 'الرابعة': 4, 'الخامسة': 5,
+      'السادسة': 6, 'السابعة': 7, 'الثامنة': 8, 'التاسعة': 9, 'العاشرة': 10,
+      'الحادية عشرة': 11, 'الثانية عشرة': 12, 'الثالثة عشرة': 13, 'الرابعة عشرة': 14,
+      'الخامسة عشرة': 15, 'السادسة عشرة': 16, 'السابعة عشرة': 17, 'الثامنة عشرة': 18,
+      'التاسعة عشرة': 19, 'العشرون': 20, 'الواحدة والعشرون': 21, 'الثانية والعشرون': 22
+    };
+    for (const [word, number] of Object.entries(arabicNumbers)) {
+      if (normalized.includes(word)) return number;
+    }
+    const match = normalized.match(/محاضرة\s*(?:رقم)?\s*(\d+)/);
+    return match ? Number(match[1]) : null;
+  }
+  function subjectIdFromName(name) {
+    const normalizedName = nrm(name);
+    const found = allSubjects().find(subject => nrm(subject.name) === normalizedName);
+    if (found) return found.id;
+    if (!normalizedName) return null;
+    const id = 'x:' + name.trim();
+    settings.customSubjects[id] = name.trim();
+    return id;
+  }
 
   function classify(u, n, t) {
     const a = [];
-    if (t === 'Video') a.push('video', n.includes('solution') || n.includes('homework') ? 'hw' : 'explain');
-    else if (t === 'File') { if (n.includes('board')) a.push('board'); else if (n.includes('homework') || n.includes('solution')) a.push('hw'); }
-    else if (t === 'Quiz') a.push(u.includes('comprehensive') || n.includes('comprehensive') ? 'comp' : n.includes('before') ? 'pre' : n.includes('after') ? 'post' : 'other');
+    if (t === 'Video') a.push('video', n.includes('solution') || n.includes('homework') || n.includes('حل') || n.includes('واجب') ? 'hw' : 'explain');
+    else if (t === 'File') { if (n.includes('board') || n.includes('سبورة')) a.push('board'); else if (n.includes('homework') || n.includes('solution') || n.includes('واجب') || n.includes('حل')) a.push('hw'); }
+    else if (t === 'Quiz') a.push(u.includes('comprehensive') || n.includes('comprehensive') || u.includes('شامل') || n.includes('شامل') ? 'comp' : n.includes('before') || n.includes('قبل') ? 'pre' : n.includes('after') || n.includes('بعد') ? 'post' : 'other');
     return a;
   }
   function rank(u, n, t) {
     if (t === 'Assignment') return 99;
-    if (t === 'Quiz') return u.includes('comprehensive') || n.includes('comprehensive') ? 8 : n.includes('before') ? 0 : 7;
-    if (t === 'Video') return n.includes('solution') || n.includes('homework') ? 5 : 1;
-    if (t === 'File') return n.includes('board') ? 2 : n.includes('homework') || n.includes('solution') ? 6 : 3;
+    if (t === 'Quiz') return u.includes('comprehensive') || n.includes('comprehensive') || u.includes('شامل') || n.includes('شامل') ? 8 : n.includes('before') || n.includes('قبل') ? 0 : 7;
+    if (t === 'Video') return n.includes('solution') || n.includes('homework') || n.includes('حل') || n.includes('واجب') ? 5 : 1;
+    if (t === 'File') return n.includes('board') || n.includes('سبورة') ? 2 : n.includes('homework') || n.includes('solution') || n.includes('واجب') || n.includes('حل') ? 6 : 3;
     return 4;
   }
   const sortLessons = arr => arr.slice().sort((a, b) =>
     (settings.sortLessons ? rank(a.uname, a.name, a.tn) - rank(b.uname, b.name, b.tn) : 0) || a.ord - b.ord);
 
-  const ORD = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
-  const TENS = { 20: 'Twentieth', 30: 'Thirtieth', 40: 'Fortieth', 50: 'Fiftieth' };
+  const ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
+  const TENS = { 20: 'العشرون', 30: 'الثلاثون', 40: 'الأربعون', 50: 'الخمسون' };
   function ordinalAr(n) {
     if (n <= 10) return ORD[n];
     if (n === 11) return 'Eleventh';
@@ -149,8 +185,11 @@
 
   function buildModel(tree) {
     const ginfo = {}, units = [];
+    let fallbackSubject = 'nahw';
     tree.units.forEach((u, ui) => {
       const lit = isLit(u.name), groups = [];
+      const unitSubject = localSubjectFromText(u.name, '');
+      if (unitSubject) fallbackSubject = unitSubject;
       if (u.lessons.some(isMarker)) {
         let cur = [], g = 0;
         u.lessons.forEach((l, li) => {
@@ -166,11 +205,11 @@
           order: u.order * 10000 + (gr.items[0] ? gr.items[0][1] : 0)
         };
       });
-      units.push({ u, ui, lit, groups });
+      units.push({ u, ui, lit, groups, subjectHint: fallbackSubject });
     });
 
     const lessons = [], byId = new Map();
-    units.forEach(({ u, ui, lit, groups }) => {
+    units.forEach(({ u, ui, lit, groups, subjectHint }) => {
       const U = lit ? [] : findSubs(u.name);
       groups.forEach(gr => gr.items.forEach(([l, li]) => {
         const tn = TN[l.type] || '';
@@ -182,9 +221,30 @@
         if (!lit) {
           const man = settings.manualL[l.id];
           if (man && man.s) { o.sid = man.s; o.base = man.k || gr.base; o.manual = true; }
-          else if (!gr.tail) {
-            const L = findSubs(l.name);
-            o.sid = L.length === 1 ? L[0] : (L.length === 0 && U.length === 1 ? U[0] : null);
+          else {
+            const localSubject = localSubjectFromText(l.name, u.name);
+            if (localSubject) {
+              o.sid = localSubject;
+              o.lectureNumber = lectureNumberFromName(u.name);
+              o.contentNumber = li + 1;
+              o.manual = false;
+ء            } else if (settings.aiClassifications[l.id]) {
+              const ai = settings.aiClassifications[l.id];
+              o.sid = ai.subject === 'غير مصنف' ? null : subjectIdFromName(ai.subject);
+              if (o.sid && ai.lecture) {
+                o.base = 'ai:' + o.sid + ':' + ai.lecture;
+                o.lectureNumber = ai.lectureNumber || null;
+                o.teacherName = ai.teacher || '';
+                o.contentNumber = ai.contentNumber || null;
+              }
+            } else if (!gr.tail && subjectHint) {
+              o.sid = subjectHint;
+              o.lectureNumber = lectureNumberFromName(u.name);
+              o.contentNumber = li + 1;
+            } else if (!gr.tail) {
+              const L = findSubs(l.name);
+              o.sid = L.length === 1 ? L[0] : (L.length === 0 && U.length === 1 ? U[0] : null);
+            }
           }
         }
         lessons.push(o); byId.set(o.id, o);
@@ -202,7 +262,7 @@
           const gi = ginfo[o.base], cl = settings.customLec[o.base];
           b = {
             sid: o.sid, base: o.base, key, custom: !!cl, kind: cl ? 'lecture' : (gi ? gi.kind : 'lecture'),
-            teacher: gi ? gi.teacher : null, uname: cl ? cl.name : (gi ? gi.uname : o.base),
+            teacher: gi ? gi.teacher : (cl ? cl.teacher : null), uname: cl ? cl.name : (gi ? gi.uname : o.base),
             order: gi ? gi.order : o.ord, lessons: [], num: 0
           };
           blocks.set(key, b);
@@ -223,12 +283,19 @@
       arr.sort((a, b) => a.order - b.order);
       let n = 0;
       arr.forEach(b => {
-        if (b.custom) b.label = b.uname;
-        else if (b.kind === 'lecture') {
+        if (b.custom) {
+          const cl = settings.customLec[b.base] || {};
+          b.label = cl.ai && cl.lectureNumber
+            ? 'محاضرة ' + cl.lectureNumber + (cl.teacher ? ' · المحاضر: ' + cl.teacher : '') + ' · ' + b.uname
+            : b.uname;
+        } else if (b.kind === 'lecture') {
           n++; b.num = n;
           const o = ordinalAr(n);
-          b.label = o + (b.teacher && !sameOrd(o, b.teacher) ? ' · Instructor: ' + b.teacher : '');
-        } else b.label = b.uname;
+          b.label = o + (b.teacher && !sameOrd(o, b.teacher) ? ' · المحاضر: ' + b.teacher : '');
+        } else {
+          const lectureNumber = lectureNumberFromName(b.uname);
+          b.label = lectureNumber ? 'محاضرة ' + lectureNumber + ' · ' + b.uname : b.uname;
+        }
       });
       subjects.push({ id: sid, name: subName(sid), blocks: arr, ord: arr[0].order });
     });
@@ -295,18 +362,18 @@
     const opts = (sub ? sub.blocks : []).map(b => ({ base: b.base, label: b.label }));
     if (ownBase && !opts.some(o => o.base === ownBase)) {
       const gi = model.ginfo[ownBase];
-      opts.push({ base: ownBase, label: 'Original unit: ' + (gi ? (gi.teacher ? 'Lecture ' + gi.teacher : gi.uname) : ownBase) });
+      opts.push({ base: ownBase, label: 'الوحدة الأصلية: ' + (gi ? (gi.teacher ? 'محاضرة ' + gi.teacher : gi.uname) : ownBase) });
     }
     return opts;
   }
   function editorHtml(ownBase) {
     const chip = (attr, val, label, on) => `<button type="button" ${attr}="${esc(val)}" class="${on ? 'bg-green-700 text-white' : 'border border-green-200/70 text-green-800'}" style="font-size:12px;padding:3px 11px;border-radius:999px;cursor:pointer;${on ? 'border:0;' : 'background:transparent;'}">${esc(label)}</button>`;
-    let h = `<div class="bg-green-50" style="margin:6px 16px 10px;padding:10px 12px;border-radius:12px"><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">1) Choose a subject</div><div style="display:flex;flex-wrap:wrap;gap:6px">${allSubjects().map(s => chip('data-ps', s.id, s.name, edit.sid === s.id)).join('')}${chip('data-ps', '__ns', '＋ New subject', false)}</div>`;
+    let h = `<div class="bg-green-50" style="margin:6px 16px 10px;padding:10px 12px;border-radius:12px"><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">١) اختر مادة</div><div style="display:flex;flex-wrap:wrap;gap:6px">${allSubjects().map(s => chip('data-ps', s.id, s.name, edit.sid === s.id)).join('')}${chip('data-ps', '__ns', '＋ مادة جديدة', false)}</div>`;
     if (edit.sid) {
       const o = lecOptions(edit.sid, ownBase);
-      h += `<div class="text-gray-500" style="font-size:12px;margin:10px 0 6px">2) Choose a lecture</div><div style="display:flex;flex-wrap:wrap;gap:6px">${o.map(x => chip('data-pk', x.base, x.label, false)).join('')}${chip('data-pk', '__nl', '＋ New lecture', false)}</div>`;
+      h += `<div class="text-gray-500" style="font-size:12px;margin:10px 0 6px">٢) اختر محاضرة</div><div style="display:flex;flex-wrap:wrap;gap:6px">${o.map(x => chip('data-pk', x.base, x.label, false)).join('')}${chip('data-pk', '__nl', '＋ محاضرة جديدة', false)}</div>`;
     }
-    h += `<div style="display:flex;gap:8px;margin-top:10px"><button type="button" data-auto class="border border-green-200/70 text-green-800" style="font-size:12px;padding:3px 11px;border-radius:999px;cursor:pointer;background:transparent">Restore automatically</button><button type="button" data-cancel class="border border-green-200/70 text-green-800" style="font-size:12px;padding:3px 11px;border-radius:999px;cursor:pointer;background:transparent">Close</button></div></div>`;
+    h += `<div style="display:flex;gap:8px;margin-top:10px"><button type="button" data-auto class="border border-green-200/70 text-green-800" style="font-size:12px;padding:3px 11px;border-radius:999px;cursor:pointer;background:transparent">استعادة التصنيف تلقائيًا</button><button type="button" data-cancel class="border border-green-200/70 text-green-800" style="font-size:12px;padding:3px 11px;border-radius:999px;cursor:pointer;background:transparent">إغلاق</button></div></div>`;
     return h;
   }
   function lessonRow(l, noPill) {
@@ -314,12 +381,12 @@
     const ico = icons[l.type] ? `<img src="${esc(icons[l.type])}" alt="" style="width:26px;height:26px;object-fit:contain">`
       : `<span style="font-size:20px">${{ Video: '🎬', File: '📄', Quiz: '📝', Assignment: '🏁' }[l.type] || '📌'}</span>`;
     const badge = l.done ? `<span class="bg-green-700 text-white" style="position:absolute;bottom:-4px;left:-4px;width:18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center">${TICK}</span>` : '';
-    const label = l.sid ? subName(l.sid) : 'Unclassified';
-    const pill = noPill ? '' : `<button type="button" data-edit="l:${l.id}" title="Classification" class="border border-green-200/70 ${l.sid ? 'text-green-700' : 'text-gold-700'}" style="flex-shrink:0;font-size:11px;padding:2px 9px;border-radius:999px;cursor:pointer;background:transparent;${l.manual ? 'font-weight:700;' : ''}">${esc(label)}${l.manual ? ' ✎' : ''}</button>`;
+    const label = l.sid ? subName(l.sid) : 'غير مصنف';
+    const pill = noPill ? '' : `<button type="button" data-edit="l:${l.id}" title="التصنيف" class="border border-green-200/70 ${l.sid ? 'text-green-700' : 'text-gold-700'}" style="flex-shrink:0;font-size:11px;padding:2px 9px;border-radius:999px;cursor:pointer;background:transparent;${l.manual ? 'font-weight:700;' : ''}">${esc(label)}${l.manual ? ' ✎' : ''}</button>`;
     const ed = !noPill && edit && edit.key === 'l:' + l.id ? editorHtml(l.gbase) : '';
     return `<div class="border-b border-green-50" style="${hl}"><div data-open="${l.id}" class="hover:bg-green-50/40" style="display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer">` +
       `<div class="bg-green-50${l.done ? ' ring-2 ring-green-600/30' : ''}" style="position:relative;width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${ico}${badge}</div>` +
-      `<div style="flex:1;min-width:0"><div class="text-green-900" style="font-size:14px;font-weight:700;word-break:break-word">${esc(l.name)}</div><div style="display:flex;gap:6px;margin-top:3px;flex-wrap:wrap"><span class="border border-green-100 bg-green-50 text-green-800" style="font-size:11px;padding:1px 8px;border-radius:999px">${esc(l.tn)}</span>${l.done ? '<span class="text-green-700" style="font-size:11px;font-weight:700">Completed</span>' : ''}</div></div>${pill}</div>${ed}</div>`;
+      `<div style="flex:1;min-width:0"><div class="text-green-900" style="font-size:14px;font-weight:700;word-break:break-word">${l.contentNumber != null ? `<span class="text-gold-700" style="margin-left:6px">#${esc(l.contentNumber)}</span>` : ''}${esc(l.name)}</div><div style="display:flex;gap:6px;margin-top:3px;flex-wrap:wrap"><span class="border border-green-100 bg-green-50 text-green-800" style="font-size:11px;padding:1px 8px;border-radius:999px">${esc(l.tn)}</span>${l.done ? '<span class="text-green-700" style="font-size:11px;font-weight:700">مكتمل</span>' : ''}</div></div>${pill}</div>${ed}</div>`;
   }
   function sectionShell(inner, cls) {
     return `<div class="bg-white rounded-2xl border ${cls || 'border-green-200/70'} shadow-md shadow-green-900/10 overflow-hidden" data-nahj>${inner}</div>`;
@@ -334,7 +401,7 @@
     const badge = `<span class="bg-white border border-green-200/70 text-green-800" style="width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0">${b.num || '📝'}</span>`;
     let h = `<div data-tg data-k="${esc(k)}" data-p="${esc('s:' + s.id)}" class="border-t border-green-100" style="display:flex;align-items:center;gap:10px;padding:10px 16px;cursor:pointer;background:rgba(240,253,244,.5)">${badge}` +
       `<span class="text-green-900" style="flex:1;min-width:0;font-size:14px;font-weight:700">${esc(b.label)}</span>` +
-      `<span class="${c.d === c.t ? 'text-green-700' : 'text-gray-600'}" style="font-size:12px;white-space:nowrap">${c.d === c.t ? '✅ ' : ''}${c.d}/${c.t} lessons</span>${chev(open)}</div>`;
+      `<span class="${c.d === c.t ? 'text-green-700' : 'text-gray-600'}" style="font-size:12px;white-space:nowrap">${c.d === c.t ? '✅ ' : ''}${c.d}/${c.t} درسًا</span>${chev(open)}</div>`;
     if (open) h += ls.map(l => lessonRow(l)).join('');
     return h;
   }
@@ -349,8 +416,8 @@
     const nx = all.find(l => !l.done && l.type !== 'Assignment');
     let h = `<div data-tg data-k="${esc(k)}" data-p="root" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer">` +
       `<div class="bg-green-700 text-white" style="width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;flex-shrink:0">${esc(s.name.slice(0, 1))}</div>` +
-      `<div style="flex:1;min-width:0"><div class="text-green-800 font-thmanyah" style="font-size:17px;font-weight:700">${esc(s.name)}</div><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">${c.d} / ${c.t} lessons · ${lec} lectures</div>${bar(c.p)}</div>${chev(open)}</div>`;
-    if (nx && !query) h += `<div data-open="${nx.id}" class="text-gray-600 hover:bg-green-50/40" style="display:flex;align-items:center;gap:6px;padding:0 16px 10px;font-size:12px;cursor:pointer;word-break:break-word">▶️ Next lesson: <b class="text-green-800">${esc(nx.name)}</b></div>`;
+      `<div style="flex:1;min-width:0"><div class="text-green-800 font-thmanyah" style="font-size:17px;font-weight:700">${esc(s.name)}</div><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">${c.d} / ${c.t} درسًا · ${lec} محاضرة</div>${bar(c.p)}</div>${chev(open)}</div>`;
+    if (nx && !query) h += `<div data-open="${nx.id}" class="text-gray-600 hover:bg-green-50/40" style="display:flex;align-items:center;gap:6px;padding:0 16px 10px;font-size:12px;cursor:pointer;word-break:break-word">▶️ الدرس التالي: <b class="text-green-800">${esc(nx.name)}</b></div>`;
     if (open) h += body;
     return sectionShell(h);
   }
@@ -362,7 +429,7 @@
     parentOf.set(k, 'uc');
     let h = `<div data-tg data-k="${esc(k)}" data-p="uc" class="border-t border-green-100" style="display:flex;align-items:center;gap:8px;padding:10px 16px;cursor:pointer;background:rgba(254,252,232,.5)">` +
       `<span class="text-green-900" style="flex:1;min-width:0;font-size:13px;font-weight:700">${esc(g.title)}</span><span class="text-gray-600" style="font-size:12px">${ls.length}</span>` +
-      `<button type="button" data-edit="g:${esc(g.base)}" class="border border-green-200/70 text-green-800" style="font-size:11px;padding:2px 9px;border-radius:999px;cursor:pointer;background:transparent">Classify All</button>${chev(open)}</div>`;
+      `<button type="button" data-edit="g:${esc(g.base)}" class="border border-green-200/70 text-green-800" style="font-size:11px;padding:2px 9px;border-radius:999px;cursor:pointer;background:transparent">تصنيف الكل يدويًا</button>${chev(open)}</div>`;
     if (edit && edit.key === 'g:' + g.base) h += editorHtml(g.base);
     if (open) h += ls.map(l => lessonRow(l)).join('');
     return h;
@@ -373,7 +440,7 @@
     const open = query ? true : openKeys.has('uc');
     parentOf.set('uc', 'root');
     const total = model.uncl.reduce((n, g) => n + g.lessons.length, 0);
-    let h = `<div data-tg data-k="uc" data-p="root" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer"><div class="bg-gold-50 text-gold-700 border border-gold-200" style="width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">🗂️</div><div style="flex:1"><div class="text-gold-700 font-thmanyah" style="font-size:17px;font-weight:700">Unclassified</div><div class="text-gray-500" style="font-size:12px">${total} lessons awaiting classification</div></div>${chev(open)}</div>`;
+    let h = `<div data-tg data-k="uc" data-p="root" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer"><div class="bg-gold-50 text-gold-700 border border-gold-200" style="width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">🗂️</div><div style="flex:1"><div class="text-gold-700 font-thmanyah" style="font-size:17px;font-weight:700">غير مصنف</div><div class="text-gray-500" style="font-size:12px">${total} درسًا بانتظار التصنيف</div></div>${chev(open)}</div>`;
     if (open) h += body;
     return sectionShell(h, 'border-gold-200');
   }
@@ -391,27 +458,27 @@
         (o ? ls.map(l => lessonRow(l, true)).join('') : '');
     }).join('');
     if (!body) return '';
-    let h = `<div data-tg data-k="lit" data-p="root" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer"><div class="bg-green-50 text-green-800 border border-green-200" style="width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">🎓</div><div style="flex:1"><div class="text-green-800 font-thmanyah" style="font-size:17px;font-weight:700">Literature Section</div><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">${c.d}/${c.t} lessons</div>${bar(c.p)}</div>${chev(open)}</div>`;
+    let h = `<div data-tg data-k="lit" data-p="root" style="display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer"><div class="bg-green-50 text-green-800 border border-green-200" style="width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;flex-shrink:0">🎓</div><div style="flex:1"><div class="text-green-800 font-thmanyah" style="font-size:17px;font-weight:700">قسم الأدب</div><div class="text-gray-500" style="font-size:12px;margin-bottom:6px">${c.d}/${c.t} درسًا</div>${bar(c.p)}</div>${chev(open)}</div>`;
     if (open) h += body;
     return sectionShell(h);
   }
   function bannerHtml() {
     const msg = !hookOn()
-      ? 'The course data collector is not running. Make sure Chrome is version 111 or newer, reload the extension from chrome://extensions, and then press F5.'
-      : 'Waiting for course data from the website. If it does not appear within a few seconds, press the button.';
-    return sectionShell(`<div class="text-green-900" style="padding:16px;font-size:14px;line-height:1.8">${msg}<div style="margin-top:10px"><button type="button" data-reload class="${smallBtn}">Reload Page</button></div></div>`);
+      ? 'جامع بيانات المادة لا يعمل. تأكد من أن إصدار Chrome 111 أو أحدث، وأعد تحميل الإضافة من chrome://extensions، ثم اضغط F5.'
+      : 'بانتظار بيانات المادة من الموقع. إذا لم تظهر خلال ثوانٍ، اضغط الزر.';
+    return sectionShell(`<div class="text-green-900" style="padding:16px;font-size:14px;line-height:1.8">${msg}<div style="margin-top:10px"><button type="button" data-reload class="${smallBtn}">إعادة تحميل الصفحة</button></div></div>`);
   }
   function contHtml() {
     if (query) return '';
     const l = nextLesson();
     if (!l) return '';
     const b = model.blockByKey.get(l.sid + '|' + l.base);
-    return `<div data-open="${l.id}" class="bg-gold-50 border border-gold-200" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;cursor:pointer"><span style="font-size:20px">▶️</span><div style="flex:1;min-width:0"><div class="text-gold-700" style="font-size:14px;font-weight:700">Continue Where You Left Off</div><div class="text-green-900" style="font-size:12px;word-break:break-word">${esc(subName(l.sid))}${b ? ' · ' + esc(b.label) : ''}: ${esc(l.name)}</div></div></div>`;
+    return `<div data-open="${l.id}" class="bg-gold-50 border border-gold-200" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;cursor:pointer"><span style="font-size:20px">▶️</span><div style="flex:1;min-width:0"><div class="text-gold-700" style="font-size:14px;font-weight:700">تابع من حيث توقفت</div><div class="text-green-900" style="font-size:12px;word-break:break-word">${esc(subName(l.sid))}${b ? ' · ' + esc(b.label) : ''}: ${esc(l.name)}</div></div></div>`;
   }
   function listHtml() {
     if (!model) return bannerHtml();
     const out = model.subjects.filter(s => !settings.hiddenSubs.includes(s.id)).map(subjectHtml).join('') + unclassifiedHtml() + litHtml();
-    return out || sectionShell('<div class="text-gray-500" style="padding:16px;font-size:14px">' + (query ? 'No lesson matches this name.' : 'Nothing to display.') + '</div>');
+    return out || sectionShell('<div class="text-gray-500" style="padding:16px;font-size:14px">' + (query ? 'لا يوجد درس يطابق هذا الاسم.' : 'لا يوجد شيء للعرض.') + '</div>');
   }
   const $ = id => document.getElementById(id);
   function renderList() { const el = $('nahj-list'); if (!el) return; parentOf.clear(); el.innerHTML = listHtml(); }
@@ -435,7 +502,7 @@
   function finishEdit() { edit = null; saveSettings(); rebuild(); renderView(); }
   function pickSubject(id) {
     if (id === '__ns') {
-      const n = prompt('Name of the new subject?');
+      const n = prompt('ما اسم المادة الجديدة؟');
       if (!n || !n.trim()) return;
       id = 'x:' + n.trim();
       settings.customSubjects[id] = n.trim();
@@ -447,7 +514,7 @@
   function pickLecture(base) {
     if (!edit || !edit.sid) return;
     if (base === '__nl') {
-      const n = prompt('Name of the new lecture?');
+      const n = prompt('ما اسم المحاضرة الجديدة؟');
       if (!n || !n.trim()) return;
       base = 'c:' + n.trim();
       settings.customLec[base] = { name: n.trim(), s: edit.sid };
@@ -456,6 +523,105 @@
     finishEdit();
   }
   function resetManual() { targetIds().forEach(id => { delete settings.manualL[id]; }); finishEdit(); }
+  function aiHashForModel() {
+    const source = model ? model.lessons.map(l => ({ id: l.id, name: l.name, type: l.type, unit: l.uname })) : [];
+    const text = JSON.stringify(source);
+    let hash = 0;
+    for (let i = 0; i < text.length; i++) hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
+    return String(hash);
+  }
+  async function classifyWithAi() {
+    if (!model) return { ok: false, message: 'افتح صفحة المادة أولًا.' };
+    const hash = aiHashForModel();
+    if (settings.aiHash === hash && Object.keys(settings.aiClassifications).length) {
+      rebuild(); renderView();
+      return { ok: true, message: 'تم استخدام التصنيف المحفوظ بدون تصنيف جديد.' };
+    }
+    const key = await new Promise(resolve => {
+      try { chrome.storage.local.get('nahj_gemini_key', r => resolve(r.nahj_gemini_key || '')); }
+      catch (_) { resolve(''); }
+    });
+    if (!key) return { ok: false, message: 'أدخل مفتاح Gemini في نافذة الإضافة أولًا.' };
+    const subjects = ['النحو', 'الأدب', 'الصرف', 'النصوص', 'البلاغة'];
+    const items = model.lessons.map(l => ({ id: l.id, name: l.name, type: l.tn, unit: l.uname }));
+    const prompt = `صنّف هذا المحتوى التعليمي للعربية بدقة. استخدم JSON فقط، بدون Markdown.
+المواد المسموح بها: ${JSON.stringify(subjects)}.
+لكل عنصر أعطِ id وsubject وlecture وlectureNumber وteacher وcontentNumber.
+إذا لم تستطع تحديد المادة استخدم subject="غير مصنف".
+بيانات العناصر: ${JSON.stringify(items)}`;
+    try {
+      let candidates = [
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
+        'gemini-2.0-flash-lite'
+      ];
+      try {
+        const modelsResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+        if (modelsResponse.ok) {
+          const models = await modelsResponse.json();
+          const available = (models.models || [])
+            .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+            .map(m => m.name.replace(/^models\//, ''))
+            .filter(name => /gemini.*flash/i.test(name));
+          if (available.length) candidates = available.concat(candidates.filter(name => !available.includes(name)));
+        }
+      } catch (_) { }
+
+      let response = null;
+      let lastError = '';
+      for (const modelName of candidates) {
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+          })
+        });
+        if (response.ok) break;
+        let detail = '';
+        try {
+          const errorJson = await response.json();
+          detail = errorJson.error?.message || '';
+        } catch (_) { }
+        lastError = detail ? `Gemini ${response.status}: ${detail}` : `Gemini ${response.status}`;
+        response = null;
+      }
+      if (!response) throw new Error(lastError || 'Gemini: تعذر الوصول إلى نموذج متاح');
+      const result = await response.json();
+      let text = result.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '[]';
+      text = text.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
+      const classifications = JSON.parse(text);
+      if (!Array.isArray(classifications)) throw new Error('صيغة التصنيف غير صالحة');
+      const ai = {};
+      classifications.forEach(item => {
+        if (!item || item.id == null) return;
+        ai[String(item.id)] = {
+          subject: item.subject || 'غير مصنف',
+          lecture: item.lecture || '',
+          lectureNumber: item.lectureNumber ?? null,
+          teacher: item.teacher || '',
+          contentNumber: item.contentNumber ?? null
+        };
+      });
+      settings.aiClassifications = ai;
+      settings.aiHash = hash;
+      saveSettings();
+      rebuild();
+      renderView();
+      return { ok: true, message: 'تم التصنيف وحفظ النتيجة بنجاح.' };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : 'تعذر التصنيف.' };
+    }
+  }
+  if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      if (!message || message.type !== 'nahj-ai-classify') return;
+      classifyWithAi().then(sendResponse);
+      return true;
+    });
+  }
   function onViewClick(e) {
     const t = e.target;
     if (!t.closest) return;
@@ -467,7 +633,7 @@
     if (t.closest('[data-cancel]')) { edit = null; renderList(); return; }
     if (t.closest('[data-reload]')) { location.reload(); return; }
     const rf = t.closest('[data-refresh]');
-    if (rf) { rf.textContent = 'Updating…'; window.postMessage({ source: 'nahj-ext', type: 'refetch' }, '*'); setTimeout(() => { rf.textContent = '🔄 Refresh'; }, 4000); return; }
+    if (rf) { rf.textContent = 'جارٍ التحديث…'; window.postMessage({ source: 'nahj-ext', type: 'refetch' }, '*'); setTimeout(() => { rf.textContent = '🔄 تحديث'; }, 4000); return; }
     if (t.closest('[data-collapse]')) { openKeys.clear(); write(OPEN_KEY, []); renderList(); return; }
     const op = t.closest('[data-open]'); if (op) { openLesson(+op.getAttribute('data-open')); return; }
     const tg = t.closest('[data-tg]'); if (tg) toggleKey(tg, e.ctrlKey || e.metaKey);
@@ -520,10 +686,10 @@
     const v = document.createElement('div');
     v.id = 'nahj-view';
     v.setAttribute('data-nahj', '');
-    v.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin-top:8px';
-    v.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px"><span class="text-green-800 font-thmanyah" style="font-size:18px;font-weight:700;flex:1;min-width:110px">Subject Content</span>` +
-      `<input id="nahj-q" type="search" placeholder="Search for a lesson…" class="border border-green-200/70 bg-white text-green-900" style="padding:6px 12px;border-radius:10px;font-size:13px;min-width:150px">` +
-      `<button type="button" data-collapse class="${smallBtn}">Collapse All</button><button type="button" data-refresh class="${smallBtn}">🔄 Refresh</button></div>` +
+    v.style.cssText = 'display:flex;flex-direction:column;gap:12px;margin-top:8px;direction:rtl;text-align:right';
+    v.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 4px"><span class="text-green-800 font-thmanyah" style="font-size:18px;font-weight:700;flex:1;min-width:110px">محتوى المادة</span>` +
+      `<input id="nahj-q" type="search" placeholder="ابحث عن درس…" class="border border-green-200/70 bg-white text-green-900" style="padding:6px 12px;border-radius:10px;font-size:13px;min-width:150px">` +
+      `<button type="button" data-collapse class="${smallBtn}">طي الكل</button><button type="button" data-refresh class="${smallBtn}">🔄 تحديث</button></div>` +
       `<div id="nahj-cont"></div><div id="nahj-list" style="display:flex;flex-direction:column;gap:12px"></div>`;
     v.addEventListener('click', onViewClick);
     v.addEventListener('input', e => { if (e.target.id === 'nahj-q') { query = e.target.value; renderList(); renderCont(); } });

@@ -1,9 +1,6 @@
-
 #include "../../../libraries/cpp_libraries/domain/bank.h"
 
 #include <chrono>
-#include <cstdlib>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -12,12 +9,15 @@
 #include <vector>
 
 #include "../../../libraries/cpp_libraries/io/input.h"
-#include "../../../libraries/cpp_libraries/process.h"
 
 using namespace std;
 
 static const string g_clientsFileName = "files/Clients.txt";
 static const string g_usersFileName = "files/Users.txt";
+
+bank::stUser *pCurrentUser = nullptr;
+vector<bank::stClientData> vClients;
+vector<bank::stUser> vUsers;
 
 enum enMainMinuChoice { eShowClientList = 1, eAddNewClient = 2, eDeleteClient = 3, eUpdateClient = 4, eFindClient = 5, eTransactions = 6, eManageUsers = 7, eLogOut = 8 };
 enum enManageUsers { eShowUsersList = 1, eAddNewUser = 2, eDeleteUser = 3, eUpdateUser = 4, eFindUser = 5, eBackMainMenu = 6 };
@@ -75,13 +75,40 @@ void addNewUserScreen(vector<bank::stUser> &vUsers) {
 	} while (input::readBool("Do you want to add another user [1-Yes] [0-No]: "));
 }
 
-void updateClientScreen(vector<bank::stClientData> &vClients) { bank::updateRecordScreen(vClients, "Enter Account Number: ", "Client"); }
+void updateClientScreen(vector<bank::stClientData> &vClients) {
+	int indexOfClient = bank::getIndexOfClientByAccountNumber(vClients, input::readString("Enter Account Number: "));
 
-void updateUserScreen(vector<bank::stUser> &vUsers) { bank::updateRecordScreen(vUsers, "Enter User Name: ", "User"); }
+	if (indexOfClient != -1) {
+		bank::stClientData *pClient = &vClients[indexOfClient];
+		if (updateClientData(*pClient)) {
+			cout << "Client Updated Successfully!\n";
+		}
+	} else {
+		cout << "Client Not Found!\n";
+	}
+
+	output::resetScreen();
+}
+
+void updateUserScreen(vector<bank::stUser> &vUsers) {
+	int indexOfUser = bank::getIndexOfUserByUsername(vUsers, input::readString("Enter User Name: "));
+
+	if (indexOfUser != -1) {
+		bank::stUser *pUser = &vUsers[indexOfUser];
+		if (updateUserData(*pUser)) {
+			cout << "User Updated Successfully!\n";
+		}
+	} else {
+		cout << "User Not Found!\n";
+	}
+
+	output::resetScreen();
+}
 
 void deleteClientScreen(vector<bank::stClientData> &vClients) {
 	if (input::readBool("Do you want to print data of this client before delete it? ")) {
 		printClientsInTableView(vClients);
+		system("pause");
 	}
 
 	output::resetScreen();
@@ -133,8 +160,9 @@ void depositScreen(vector<bank::stClientData> &vClients) {
 	bool isFirstTime = 1;
 
 	if (indexOfClient != -1) {
+		bank::stClientData *pClient = &vClients[indexOfClient];
 		if (isFirstTime) {
-			bank::printClientDataVertical(vClients, indexOfClient);
+			bank::printClientDataVertical(*pClient);
 
 			isFirstTime = 0;
 		}
@@ -142,7 +170,7 @@ void depositScreen(vector<bank::stClientData> &vClients) {
 		depositValue = input::readNumber<double>("Enter deposit value: ", 0.0, numeric_limits<double>::max());
 
 		if (input::readBool("Are you sure you want to deposit this client [1] Yes [0] No: ")) {
-			bank::deposit(vClients, indexOfClient, depositValue);
+			bank::depositAmount(*pClient, depositValue);
 			cout << "\nClient Deposit Successfully!\n";
 		} else {
 			cout << "Operation Cancelled!\n";
@@ -161,17 +189,18 @@ void withdrawScreen(vector<bank::stClientData> &vClients) {
 	bool isFirstTime = 1;
 
 	if (indexOfClient != -1) {
+		bank::stClientData *pClient = &vClients[indexOfClient];
 		do {
 			if (isFirstTime) {
-				bank::printClientDataVertical(vClients, indexOfClient);
+				bank::printClientDataVertical(*pClient);
 
 				isFirstTime = 0;
 			}
 
 			withdrawValue = input::readNumber<double>("Enter withdraw value: ", 0.0, numeric_limits<double>::max());
 
-			if ((hasEnoughBalance = bank::isClientHasEnoughBalance(vClients, indexOfClient, withdrawValue))) {
-				bank::withdraw(vClients, indexOfClient, withdrawValue);
+			if ((hasEnoughBalance = bank::isClientHasEnoughBalance(*pClient, withdrawValue))) {
+				bank::withdrawAmount(*pClient, withdrawValue);
 				cout << "\nClient Withdraw Successfully!\n";
 				break;
 			} else {
@@ -230,7 +259,6 @@ bool handleTransactionsMenuChoice(enTransactions choise, vector<bank::stClientDa
 		break;
 	}
 
-	bank::saveDataToFile(g_clientsFileName, vClients);
 	return returnToMainMenu;
 }
 
@@ -292,7 +320,6 @@ bool handleManageUsersMenuChoice(enManageUsers choise, vector<bank::stUser> &vUs
 		break;
 	}
 
-	bank::saveDataToFile(g_usersFileName, vUsers);
 	return returnToMainMenu;
 }
 
@@ -301,7 +328,6 @@ void manageUsersScreen() {
 	do {
 		output::resetScreen();
 		printManageUsersMenuScreen();
-		vector<bank::stUser> vUsers = bank::loadUsersDataFromFile(g_usersFileName);
 
 		enManageUsers choice = static_cast<enManageUsers>(input::readNumber<int>("Enter your choice: ", 1, 6));
 		returnToMainMenu = handleManageUsersMenuChoice(choice, vUsers);
@@ -315,6 +341,7 @@ bool handleMainMenuChoice(enMainMinuChoice choise, vector<bank::stClientData> &v
 	case enMainMinuChoice::eShowClientList:
 		output::resetScreen();
 		printClientsInTableView(vClients);
+		system("pause");
 		break;
 
 	case enMainMinuChoice::eAddNewClient:
@@ -350,6 +377,8 @@ bool handleMainMenuChoice(enMainMinuChoice choise, vector<bank::stClientData> &v
 	case enMainMinuChoice::eLogOut:
 		shouldLogOut = input::readBool("Are you sure you want to log out? [1] Yes [0] No: ");
 		if (shouldLogOut) {
+			bank::saveDataToFile(g_clientsFileName, vClients);
+			bank::saveDataToFile(g_usersFileName, vUsers);
 			cout << "Log Out Successfully!\n";
 		} else {
 			cout << "Log out cancelled. Returning to Main Menu...\n";
@@ -361,25 +390,21 @@ bool handleMainMenuChoice(enMainMinuChoice choise, vector<bank::stClientData> &v
 		break;
 	}
 
-	bank::saveDataToFile(g_clientsFileName, vClients);
 	return shouldLogOut;
 }
 
-bool hasPermission(short permission, short permissionMask) { return (permission & permissionMask) != 0; }
+bool hasPermission(short permissionMask) { return pCurrentUser && (pCurrentUser->permission & permissionMask) != 0; }
 
-void mainApp(short permission) {
-	vector<bank::stClientData> vClients;
+void mainApp() {
 	bool shouldLogOut = false;
 
 	while (!shouldLogOut) {
 		output::resetScreen();
-		vClients = bank::loadClientDataFromFile(g_clientsFileName);
-
 		printMainMenueScreen();
 
 		enMainMinuChoice choise = static_cast<enMainMinuChoice>(input::readNumber<int>("Enter your choise: ", 1, 8));
 
-		if (choise != enMainMinuChoice::eLogOut && !hasPermission(permission, static_cast<short>(1 << (choise - 1)))) {
+		if (choise != enMainMinuChoice::eLogOut && !hasPermission(static_cast<short>(1 << (choise - 1)))) {
 			cout << "You don't have permission to perform this action.\n";
 			output::resetScreen(true, true, 2);
 			continue;
@@ -389,7 +414,7 @@ void mainApp(short permission) {
 	}
 }
 
-bool loginLogic(const vector<bank::stUser> &vUsers) {
+bool loginLogic() {
 	bool isPasswordCorrect = false;
 	bool isFirstLoginAttempt = true;
 
@@ -405,14 +430,15 @@ bool loginLogic(const vector<bank::stUser> &vUsers) {
 		string userName = input::readString("Enter User Name: ");
 		string password = input::readString("Enter Password: ");
 
-		for (const auto &user : vUsers) {
+		for (auto &user : vUsers) {
 			if ((user.userName == userName) && (user.password == password)) {
 				cout << "Login Successful!\n";
 				this_thread::sleep_for(chrono::seconds(1));
 
-				int indexOfUser = bank::getIndexOfUserByUsername(vUsers, userName);
+				pCurrentUser = &user;
 
-				mainApp(vUsers[indexOfUser].permission);
+				mainApp();
+				pCurrentUser = nullptr;
 
 				isPasswordCorrect = true;
 				return false;
@@ -425,12 +451,12 @@ bool loginLogic(const vector<bank::stUser> &vUsers) {
 }
 
 void logIn() {
-	vector<bank::stUser> vUsers = bank::loadUsersDataFromFile(g_usersFileName);
+	vUsers = bank::loadUsersDataFromFile(g_usersFileName);
+	vClients = bank::loadClientDataFromFile(g_clientsFileName);
 
 	do {
 		output::resetScreen();
-
-	} while (loginLogic(vUsers));
+	} while (loginLogic());
 }
 
 int main() {

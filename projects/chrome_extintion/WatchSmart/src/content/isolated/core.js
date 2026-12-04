@@ -5,15 +5,17 @@ export const DEFAULT_SETTINGS = {
     adSpeed: 16.0,
     defaultSpeed: 1.0,
     minSpeed: 0.1,
-    seekSmall: 5,
-    seekMedium: 10,
-    seekLarge: 30,
-    seekExtra: 60,
+    seekStep: 5,        // seconds for Arrow Right / Left seek (changeable via Alt+A/S/D/F)
     showHud: true
 };
 
 export let settings = { ...DEFAULT_SETTINGS };
 export let currentSpeed = 1.0;
+
+// Update the seek step in-memory (persisted optionally via storage)
+export function setSeekStep(seconds) {
+    settings.seekStep = seconds;
+}
 
 export function isContextValid() {
     return typeof chrome !== 'undefined' && !!chrome.runtime && !!chrome.runtime.id;

@@ -24,3 +24,6 @@ Update this document whenever a feature is added or changed.
 
 - `chrome.storage.local`: stores extension settings and manual classifications.
 - `localStorage`: stores course units, lessons, completion state, and UI preferences.
+- `chrome.storage.local.nahj_gemini_key`: stores the optional Gemini API key locally.
+- `settings.aiClassifications`: stores AI subject, lecture, teacher, lecture-number, and content-number classifications.
+- `settings.aiHash`: identifies the course dataset already classified; unchanged data uses the saved classification without another AI request.

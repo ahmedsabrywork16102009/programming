@@ -1,4 +1,4 @@
-body { margin: 0; width: 330px; font-family: Cairo, Tahoma, "Segoe UI", sans-serif; background: #f7f5ee; color: #14391f; }
+body { margin: 0; width: 330px; direction: rtl; font-family: Cairo, Tahoma, "Segoe UI", sans-serif; background: #f7f5ee; color: #14391f; }
 header { background: #14532d; color: #fff; padding: 14px 16px; font-weight: 700; font-size: 16px; }
 header small { display: block; font-weight: 400; font-size: 12px; color: #d9e8dc; margin-top: 2px; }
 main { padding: 6px 12px; }
@@ -15,4 +15,7 @@ input:disabled { opacity: .55; cursor: not-allowed; }
 .reset { padding: 4px 16px 0; }
 .reset button { width: 100%; padding: 8px; border: 1px solid #c9cfc6; border-radius: 10px; background: transparent; color: #14391f; font-family: inherit; font-size: 13px; cursor: pointer; }
 .reset button.sure { background: #b3261e; border-color: #b3261e; color: #fff; }
+.api-key { display: block; padding: 0; border: 0; cursor: default; }
+.api-key span { display: block; margin-bottom: 6px; font-size: 12px; color: #5b6b5f; }
+.api-key input { appearance: auto; -webkit-appearance: auto; width: 100%; box-sizing: border-box; height: 34px; border: 1px solid #c9cfc6; border-radius: 8px; padding: 6px 8px; background: #fff; color: #14391f; font-family: inherit; direction: ltr; }
 footer { padding: 8px 16px 12px; font-size: 12px; color: #5b6b5f; }

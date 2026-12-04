@@ -1,18 +1,18 @@
 {
   "manifest_version": 3,
-  "name": "Nahgelazhar helper",
-  "short_name": "Nahgelazhar",
+  "name": "مساعد نهج الأزهر",
+  "short_name": "نهج الأزهر",
   "version": "3.0",
-  "description": "Subject and lecture view for the Nahgelazhar platform.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://nahgelazhar.com/*"],
+  "description": "عرض المواد والمحاضرات لمنصة نهج الأزهر.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": ["https://nahgelazhar.com/*", "https://generativelanguage.googleapis.com/*"],
   "icons": {
     "16": "assets/icons/icon.png",
     "48": "assets/icons/icon.png",
     "128": "assets/icons/icon.png"
   },
   "action": {
-    "default_title": "Nahgelazhar helper",
+    "default_title": "مساعد نهج الأزهر",
     "default_popup": "src/popup/popup.html",
     "default_icon": "assets/icons/icon.png"
   },

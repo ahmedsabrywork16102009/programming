@@ -1,10 +1,12 @@
-// intercept.js — Intercept dynamic media creation to capture React/Vue elements.
+// intercept.js — Intercept dynamic media creation to capture React/Vue elements and Shadow DOM.
 
 import { captureMedia } from './tracker.js';
+import { state }        from './state.js';
 
 // ── Original references captured before any patching ─────────
 const _createElement    = Document.prototype.createElement;
 const _addEventListener = EventTarget.prototype.addEventListener;
+const _attachShadow     = Element.prototype.attachShadow;
 
 // ── Event types that signal a media element is worth tracking ─
 const MEDIA_EVENTS = new Set([
@@ -13,11 +15,6 @@ const MEDIA_EVENTS = new Set([
     'timeupdate', 'ratechange', 'volumechange', 'emptied', 'waiting',
 ]);
 
-// ── Event types blocked by Permissions-Policy on some pages ──
-// Calling the native addEventListener for these on a restricted
-// document causes "Permissions policy violation: unload is not
-// allowed in this document." We short-circuit them so the
-// original listener is never forwarded to the browser engine.
 const BLOCKED_EVENT_TYPES = new Set(['unload', 'beforeunload']);
 
 export function applyIntercepts() {
@@ -32,20 +29,31 @@ export function applyIntercepts() {
         return el;
     };
 
-    // ── 2. Intercept addEventListener ────────────────────────────────
+    // ── 2. Intercept attachShadow to capture Web Component media (VdoCipher, etc.) ──
+    if (_attachShadow) {
+        Element.prototype.attachShadow = function attachShadow(init) {
+            const shadow = _attachShadow.apply(this, arguments);
+            try {
+                state.shadowRoots.add(shadow);
+                // Scan any media already inside the shadow or created subsequently
+                shadow.querySelectorAll?.('video, audio').forEach(captureMedia);
+                if (typeof MutationObserver !== 'undefined') {
+                    const mo = new MutationObserver(() => {
+                        shadow.querySelectorAll?.('video, audio').forEach(captureMedia);
+                    });
+                    mo.observe(shadow, { childList: true, subtree: true });
+                }
+            } catch {}
+            return shadow;
+        };
+    }
+
+    // ── 3. Intercept addEventListener ────────────────────────────────
     const wrappedAddEventListener = function addEventListener(type) {
-        // ① Block policy-restricted event types — never reach native code.
         if (typeof type === 'string' && BLOCKED_EVENT_TYPES.has(type.toLowerCase())) {
-            console.debug(
-                `WatchSmart: Suppressed addEventListener("${type}") — ` +
-                'blocked by Permissions-Policy on this page.'
-            );
             return undefined;
         }
 
-        // ② Only run captureMedia when a media-related event is registered
-        //    on an HTMLMediaElement, to avoid the overhead on every single
-        //    addEventListener call on the page.
         if (
             this instanceof HTMLMediaElement &&
             typeof type === 'string' &&
@@ -54,7 +62,6 @@ export function applyIntercepts() {
             captureMedia(this);
         }
 
-        // ③ Forward all other calls normally, logging any real errors.
         try {
             return _addEventListener.apply(this, arguments);
         } catch (e) {
@@ -62,9 +69,7 @@ export function applyIntercepts() {
         }
     };
 
-    // Preserve the original function name so DevTools shows "addEventListener"
     Object.defineProperty(wrappedAddEventListener, 'name', { value: 'addEventListener' });
-    // Make toString() look like the native function to avoid site fingerprinting
     Object.defineProperty(wrappedAddEventListener, 'toString', {
         value: () => 'function addEventListener() { [native code] }',
         writable: true,

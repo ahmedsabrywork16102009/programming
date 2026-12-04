@@ -1,7 +1,9 @@
 *.exe
-learn/
-.vscode/
-.bin/
-importantFiles/
+learn/*
+.vscode/*
+.bin/*
+importantFiles/*
 tempCodeRunnerFile.*
-diff_output.txt
+learn.*
+learnFiles/*
+.gitignore

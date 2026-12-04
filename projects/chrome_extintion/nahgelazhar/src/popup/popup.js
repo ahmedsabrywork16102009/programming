@@ -19,13 +19,37 @@ chrome.storage.onChanged.addListener((c, area) => {
 });
 
 const resetBtn = document.getElementById('resetManual');
+const geminiKey = document.getElementById('geminiKey');
+const runAi = document.getElementById('runAi');
+chrome.storage.local.get([KEY, 'nahj_gemini_key'], r => {
+  geminiKey.value = r.nahj_gemini_key || '';
+});
+geminiKey.addEventListener('change', () => chrome.storage.local.set({ nahj_gemini_key: geminiKey.value.trim() }));
+runAi.addEventListener('click', async () => {
+  const key = geminiKey.value.trim();
+  if (!key) {
+    runAi.textContent = 'أدخل مفتاح Gemini أولًا';
+    return;
+  }
+  chrome.storage.local.set({ nahj_gemini_key: key });
+  runAi.textContent = 'جارٍ التصنيف…';
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) {
+    runAi.textContent = 'افتح موقع نهج الأزهر أولًا';
+    return;
+  }
+  chrome.tabs.sendMessage(tab.id, { type: 'nahj-ai-classify' }, response => {
+    if (chrome.runtime.lastError) runAi.textContent = 'تعذر التواصل مع الصفحة';
+    else runAi.textContent = response?.message || 'تم إرسال طلب التصنيف';
+  });
+});
 let sure = false;
 resetBtn.addEventListener('click', () => {
   if (!sure) {
     sure = true;
     resetBtn.classList.add('sure');
-    resetBtn.textContent = 'Press again to confirm';
-    setTimeout(() => { sure = false; resetBtn.classList.remove('sure'); resetBtn.textContent = 'Clear My Manual Classifications'; }, 3000);
+    resetBtn.textContent = 'اضغط مرة أخرى للتأكيد';
+    setTimeout(() => { sure = false; resetBtn.classList.remove('sure'); resetBtn.textContent = 'مسح تصنيفاتى اليدوية'; }, 3000);
     return;
   }
   chrome.storage.local.get(KEY, r => {
@@ -35,6 +59,6 @@ resetBtn.addEventListener('click', () => {
   });
   sure = false;
   resetBtn.classList.remove('sure');
-  resetBtn.textContent = '✅ Cleared';
-  setTimeout(() => { resetBtn.textContent = 'Clear My Manual Classifications'; }, 1500);
+  resetBtn.textContent = '✅ تم المسح';
+  setTimeout(() => { resetBtn.textContent = 'مسح تصنيفاتى اليدوية'; }, 1500);
 });

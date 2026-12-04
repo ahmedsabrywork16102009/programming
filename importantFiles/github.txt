@@ -15,8 +15,8 @@ git push -f origin main
 
 Check the files that changed
 git add .
-git --no-pager diff HEAD > diff_output.txt
+git diff --cached --output=importantFiles\diff_output.txt
 
-Analyze this git diff and output only a commit command in Conventional Commits followed by git push, in two lines always inside a code block, no explanation.
+Analyze this git diff and output only a git commit command with a clear Conventional Commits subject and a detailed body describing all changes, followed by git push, always inside a single bash code block, with no explanation outside the code block.
 
 Apply the edits in this message to the code in this message exactly as specified—nothing more, nothing less, no changes to anything else—distinguish edits from code by context, then send me the full updated code in a single code block ready to copy.

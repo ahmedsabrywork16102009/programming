@@ -32,15 +32,58 @@ WatchSmart is a professional-grade video speed controller for Chrome, specifical
 
 ## ⌨️ Shortcuts & Controls
 
+> **Modifier: `Alt` (Left or Right) or `Shift`** → Playback, Speed & Seek &nbsp;|&nbsp; **`Alt+Shift`** → Settings
+> While typing in a text field, `Shift` and bare `Space` type normally — use `Alt` to control the video while typing.
+
+### Video Playback
+
 | Action | Control |
 | :--- | :--- |
-| **Increase Speed** | `Arrow Up` / `Arrow Right` / `Mouse Wheel Up` |
-| **Decrease Speed** | `Arrow Down` / `Arrow Left` / `Mouse Wheel Down` |
-| **Reset to Default** | `R` Key |
-| **Small Seek Jump** | `K` / `H` |
-| **Medium Seek Jump** | `L` / `G` |
-| **Large Seek Jump** | `;` / `F` |
-| **Extra Large Jump** | `'` / `D` |
+| **Toggle Play / Pause** | `Space` *(when video is open & not typing)* &nbsp;or&nbsp; `Alt/Shift + Space` &nbsp;or&nbsp; `Alt/Shift + K` |
+
+### Speed & Seek — `Alt` or `Shift` + ...
+
+| Action | Control |
+| :--- | :--- |
+| **Increase Speed** | `Alt/Shift` + `↑` |
+| **Decrease Speed** | `Alt/Shift` + `↓` |
+| **Reset to Default Speed** | `Alt/Shift` + `R` |
+| **Jump to Max Ad Speed** | `Alt/Shift` + `M` |
+| **Seek Forward** | `Alt/Shift` + `.` |
+| **Seek Backward** | `Alt/Shift` + `,` |
+| **Scroll Wheel** | `Alt/Shift` + Scroll Up / Down |
+
+### Seek Step Presets — `Alt` or `Shift` + key
+
+| Key | Seek Step |
+| :--- | :--- |
+| `Alt/Shift + A` &nbsp;or&nbsp; `1` | 3s |
+| `Alt/Shift + S` &nbsp;or&nbsp; `2` | 5s *(default)* |
+| `Alt/Shift + D` &nbsp;or&nbsp; `3` | 10s |
+| `Alt/Shift + F` &nbsp;or&nbsp; `4` | 15s |
+| `Alt/Shift + 5` | 20s |
+| `Alt/Shift + 6` | 30s |
+| `Alt/Shift + 7` | 45s |
+| `Alt/Shift + 8` | 60s (1 min) |
+
+### Settings — `Alt+Shift` + ...
+
+| Action | Control | Behavior |
+| :--- | :--- | :--- |
+| **Toggle HUD** | `Alt+Shift` + `H` | ON ↔ OFF |
+| **Default Speed ↑** | `Alt+Shift` + `↑` | +0.25 each press |
+| **Default Speed ↓** | `Alt+Shift` + `↓` | −0.25 each press |
+| **Max Ad Speed** | `Alt+Shift` + `M` | Cycle: 8→10→12→16→24→32 |
+| **Min Speed** | `Alt+Shift` + `N` | Cycle: 0.1→0.25→0.5 |
+| **Speed Step →** | `Alt+Shift` + `.` | Cycle: 0.05→0.1→0.25→0.5 |
+| **Speed Step ←** | `Alt+Shift` + `,` | Cycle: 0.5→0.25→0.1→0.05 |
+| **Seek Small** | `Alt+Shift` + `1` | Cycle: 3→5→7→10 s |
+| **Seek Medium** | `Alt+Shift` + `2` | Cycle: 5→10→15→20 s |
+| **Seek Large** | `Alt+Shift` + `3` | Cycle: 20→30→45→60 s |
+| **Seek Extra** | `Alt+Shift` + `4` | Cycle: 30→60→90→120 s |
+
+> [!NOTE]
+> Setting changes are saved automatically and shown in the HUD. The popup reflects the new values in real time.
 
 ---
 

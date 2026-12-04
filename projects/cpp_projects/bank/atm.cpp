@@ -12,6 +12,9 @@ using namespace std;
 
 static const string g_clientsFileName = "files/Clients.txt";
 
+bank::stClientData *pCurrentClient = nullptr;
+vector<bank::stClientData> vClients;
+
 enum en_ATM_MainMinueChoice { eQuickWithdraw = 1, eNormalWithdraw = 2, eDeposit = 3, eShowTotalBalances = 4, e_ATM_LogOut = 5 };
 enum enQuickWithdraw { e50 = 1, e100 = 2, e200 = 3, e500 = 4, e1000 = 5, e2000 = 6, eBackToMainMenu = 7 };
 
@@ -67,13 +70,14 @@ int getQuickWithdrawAmount(enQuickWithdraw choise) {
 	}
 }
 
-void quickWithdrawScreen(vector<bank::stClientData> &vClients, int indexOfClient) {
+void quickWithdrawScreen() {
+	if (!pCurrentClient) return;
+
 	do {
 		output::resetScreen();
-		bank::loadClientDataFromFile(g_clientsFileName);
 
 		printQuickWithdrawScreen();
-		bank::PrintBalanceScreen(vClients, indexOfClient);
+		bank::PrintBalanceScreen(*pCurrentClient);
 
 		enQuickWithdraw choise = static_cast<enQuickWithdraw>(input::readNumber<int>("Enter your choise: ", 1, 7));
 		if (choise == enQuickWithdraw::eBackToMainMenu) {
@@ -86,87 +90,89 @@ void quickWithdrawScreen(vector<bank::stClientData> &vClients, int indexOfClient
 		}
 
 		if (input::readBool("Are you sure you want to withdraw " + to_string(getQuickWithdrawAmount(choise)) + "? [1] Yes [0] No: ")) {
-			if (bank::isClientHasEnoughBalance(vClients[indexOfClient], static_cast<double>(getQuickWithdrawAmount(choise)))) {
-				bank::withdrawAmount(vClients[indexOfClient], static_cast<double>(getQuickWithdrawAmount(choise)));
-				cout << "Withdrawal successful. New balance: " << vClients[indexOfClient].accountBalance << "\n";
+			if (bank::isClientHasEnoughBalance(*pCurrentClient, static_cast<double>(getQuickWithdrawAmount(choise)))) {
+				bank::withdrawAmount(*pCurrentClient, static_cast<double>(getQuickWithdrawAmount(choise)));
+				cout << "Withdrawal successful. New balance: " << pCurrentClient->accountBalance << "\n";
 			} else {
-				cout << "Insufficient funds. Current balance: " << vClients[indexOfClient].accountBalance << "\n";
+				cout << "Insufficient funds. Current balance: " << pCurrentClient->accountBalance << "\n";
 			}
-			bank::saveDataToFile(g_clientsFileName, vClients);
 		}
 
 	} while (input::readBool("Do you want to make another quick withdraw? [1] Yes [0] No: "));
 }
 
-void normalWithdrawScreen(vector<bank::stClientData> &vClients, int indexOfClient) {
+void normalWithdrawScreen() {
+	if (!pCurrentClient) return;
+
 	do {
 		output::resetScreen();
-		bank::loadClientDataFromFile(g_clientsFileName);
 		printNormalWithdrawLogo();
 
-		bank::PrintBalanceScreen(vClients, indexOfClient);
-		double amount = input::readNumber<double>("Enter the amount to withdraw: ", 0.01, vClients[indexOfClient].accountBalance);
+		bank::PrintBalanceScreen(*pCurrentClient);
+		double amount = input::readNumber<double>("Enter the amount to withdraw: ", 0.01, pCurrentClient->accountBalance);
 
 		if (input::readBool("Are you sure you want to withdraw " + to_string(amount) + "? [1] Yes [0] No: ")) {
-			if (bank::isClientHasEnoughBalance(vClients[indexOfClient], amount)) {
-				bank::withdrawAmount(vClients[indexOfClient], amount);
-				cout << "Withdrawal successful. New balance: " << vClients[indexOfClient].accountBalance << "\n";
+			if (bank::isClientHasEnoughBalance(*pCurrentClient, amount)) {
+				bank::withdrawAmount(*pCurrentClient, amount);
+				cout << "Withdrawal successful. New balance: " << pCurrentClient->accountBalance << "\n";
 			} else {
-				cout << "Insufficient funds. Current balance: " << vClients[indexOfClient].accountBalance << "\n";
+				cout << "Insufficient funds. Current balance: " << pCurrentClient->accountBalance << "\n";
 			}
-			bank::saveDataToFile(g_clientsFileName, vClients);
 		}
 	} while (input::readBool("Do you want to make another normal withdraw? [1] Yes [0] No: "));
 }
 
-void depositScreen(vector<bank::stClientData> &vClients, int indexOfClient) {
+void depositScreen() {
+	if (!pCurrentClient) return;
+
 	do {
 		output::resetScreen();
-		bank::loadClientDataFromFile(g_clientsFileName);
 		printDepositLogo();
-		bank::PrintBalanceScreen(vClients, indexOfClient);
+		bank::PrintBalanceScreen(*pCurrentClient);
 		double amount = input::readNumber<double>("Enter the amount to deposit: ", 0.01);
 
 		if (input::readBool("Are you sure you want to deposit " + to_string(amount) + "? [1] Yes [0] No: ")) {
-			bank::depositAmount(vClients[indexOfClient], amount);
-			cout << "Deposit successful. New balance: " << vClients[indexOfClient].accountBalance << "\n";
-			bank::saveDataToFile(g_clientsFileName, vClients);
+			bank::depositAmount(*pCurrentClient, amount);
+			cout << "Deposit successful. New balance: " << pCurrentClient->accountBalance << "\n";
 		}
 	} while (input::readBool("Do you want to make another deposit? [1] Yes [0] No: "));
 }
 
-void showTotalBalancesScreen(const vector<bank::stClientData> &vClients, int indexOfClient) {
+void showTotalBalancesScreen() {
+	if (!pCurrentClient) return;
+
 	output::resetScreen();
 
 	printTotalBalanceLogo();
-	cout << "Total Balances of All Clients: " << vClients[indexOfClient].accountBalance << "\n\n";
+	cout << "Total Balances of All Clients: " << pCurrentClient->accountBalance << "\n\n";
 
 	system("pause");
 }
 
-bool handle_ATM_MenuChoice(en_ATM_MainMinueChoice choise, vector<bank::stClientData> &vClients, int indexOfClient) {
+bool handle_ATM_MenuChoice(en_ATM_MainMinueChoice choise) {
 	bool shouldLogOut = false;
 
 	switch (choise) {
 	case en_ATM_MainMinueChoice::eQuickWithdraw:
-		quickWithdrawScreen(vClients, indexOfClient);
+		quickWithdrawScreen();
 		break;
 
 	case en_ATM_MainMinueChoice::eNormalWithdraw:
-		normalWithdrawScreen(vClients, indexOfClient);
+		normalWithdrawScreen();
 		break;
 
 	case en_ATM_MainMinueChoice::eDeposit:
-		depositScreen(vClients, indexOfClient);
+		depositScreen();
 		break;
 
 	case en_ATM_MainMinueChoice::eShowTotalBalances:
-		showTotalBalancesScreen(vClients, indexOfClient);
+		showTotalBalancesScreen();
 		break;
 
 	case en_ATM_MainMinueChoice::e_ATM_LogOut: {
 		shouldLogOut = input::readBool("Are you sure you want to log out? [1] Yes [0] No: ");
 		if (shouldLogOut) {
+			bank::saveDataToFile(g_clientsFileName, vClients);
 			cout << "Log Out Successfully!\n";
 		} else {
 			cout << "Log out cancelled. Returning to Main Menu...\n";
@@ -179,7 +185,6 @@ bool handle_ATM_MenuChoice(en_ATM_MainMinueChoice choise, vector<bank::stClientD
 		break;
 	}
 
-	bank::saveDataToFile(g_clientsFileName, vClients);
 	return shouldLogOut;
 }
 
@@ -195,7 +200,7 @@ void print_ATM_MainMenueScreen() {
 	cout << "===========================================\n";
 }
 
-void mainApp(vector<bank::stClientData> vClients, const int indexOfClient) {
+void mainApp() {
 	bool shouldLogOut = false;
 
 	while (!shouldLogOut) {
@@ -205,11 +210,11 @@ void mainApp(vector<bank::stClientData> vClients, const int indexOfClient) {
 
 		en_ATM_MainMinueChoice choise = static_cast<en_ATM_MainMinueChoice>(input::readNumber<int>("Enter your choise: ", 1, 5));
 
-		shouldLogOut = handle_ATM_MenuChoice(choise, vClients, indexOfClient);
+		shouldLogOut = handle_ATM_MenuChoice(choise);
 	}
 }
 
-bool loginLogic(const vector<bank::stClientData> &vClients) {
+bool loginLogic() {
 	bool isPasswordCorrect = false;
 	bool isFirstLoginAttempt = true;
 
@@ -225,14 +230,15 @@ bool loginLogic(const vector<bank::stClientData> &vClients) {
 		string accountNumber = input::readString("Enter Account Number: ");
 		string pinCode = input::readString("Enter Pin Code: ");
 
-		for (const auto &client : vClients) {
+		for (auto &client : vClients) {
 			if ((client.accountNumber == accountNumber) && (client.pinCode == pinCode)) {
 				cout << "Login Successful!\n";
 				this_thread::sleep_for(chrono::seconds(1));
 
-				int indexOfUser = bank::getIndexOfClientByAccountNumber(vClients, accountNumber);
+				pCurrentClient = &client;
 
-				mainApp(vClients, indexOfUser);
+				mainApp();
+				pCurrentClient = nullptr;
 				isPasswordCorrect = true;
 				return false;
 			}
@@ -243,12 +249,12 @@ bool loginLogic(const vector<bank::stClientData> &vClients) {
 }
 
 void logIn() {
-	vector<bank::stClientData> vClients = bank::loadClientDataFromFile(g_clientsFileName);
+	vClients = bank::loadClientDataFromFile(g_clientsFileName);
 
 	do {
 		do {
 			output::resetScreen();
-		} while (loginLogic(vClients));
+		} while (loginLogic());
 	} while (input::readBool("Do you want to log in again? [1] Yes [0] No: "));
 }
 
